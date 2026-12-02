@@ -1,0 +1,19 @@
+diff --git a/rust/src/taskbar.rs b/rust/src/taskbar.rs
+index 3dd7e01..cddbcd7 100644
+--- a/rust/src/taskbar.rs
++++ b/rust/src/taskbar.rs
+@@ -245,10 +245,14 @@ impl State {
+     fn receive(&mut self) -> bool {
+         match self.pending.as_ref().map(Receiver::try_recv) {
+             Some(Ok(incoming)) => {
++                let disconnected: BTreeSet<_> = incoming.iter().filter(|d| !d.connected).map(|d| d.key.clone()).collect();
+                 let mut observed: Vec<_> = incoming.into_iter().filter(|d| d.connected && (d.percent >= 0 || !d.level_text.is_empty())).collect();
+                 crate::compatible::collapse_duplicates(&mut observed);
+                 for current in &observed { self.misses.remove(&current.key); }
+                 for previous in self.readings.drain(..) {
++                    if disconnected.contains(&previous.key) {
++                        continue;
++                    }
+                     // Same physical device under another key/path (cable vs receiver / Nearlink) —
+                     // do not keep a second gray entry beside the live one.
+                     if observed.iter().any(|reading| crate::compatible::same_physical_device(reading, &previous)) {
