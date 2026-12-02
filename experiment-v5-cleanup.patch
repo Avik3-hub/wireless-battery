@@ -1,0 +1,56 @@
+diff --git a/rust/src/device.rs b/rust/src/device.rs
+index 68ff240..4a50a4f 100644
+--- a/rust/src/device.rs
++++ b/rust/src/device.rs
+@@ -501,6 +501,14 @@ pub fn missing_device(hw: Option<(u16, u16)>, hw_present: bool, grace_sec: u32,
+ /// - Hardware gone / Bluetooth / XInput: keep last level gray as disconnected forever
+ ///   (user can hide it from the menu). Matches the documented 2.0.0 tray behavior.
+ pub fn retain_missing_device(previous: DeviceStatus, missed: u8, plugged: bool) -> Option<DeviceStatus> {
++    // This experimental receiver driver was withdrawn after its reported 56% disagreed
++    // with the keyboard's Bluetooth battery level. A plugged dongle alone cannot
++    // establish whether the keyboard is asleep, so discard the old reading.
++    if previous.key == "ardor:katana:2.4g"
++        || (previous.key.starts_with("bt:") && previous.name.starts_with("ARDOR_Katana"))
++    {
++        return None;
++    }
+     if previous.percent < 0 && previous.level_text.is_empty() {
+         return None;
+     }
+@@ -797,4 +805,22 @@ mod missing_tests {
+         let later = retain_missing_device(previous, 2, true).unwrap();
+         assert!(later.connected && later.asleep && !later.charging && later.percent == 88);
+     }
++
++    #[test]
++    fn withdrawn_katana_reading_is_not_called_asleep() {
++        let previous = DeviceStatus {
++            key: "ardor:katana:2.4g".into(),
++            percent: 56,
++            hw: Some((0x05AC, 0x024F)),
++            ..Default::default()
++        };
++        assert!(retain_missing_device(previous, 2, true).is_none());
++        let bluetooth = DeviceStatus {
++            key: "bt:keyboard".into(),
++            name: "ARDOR_Katana-1".into(),
++            percent: 100,
++            ..Default::default()
++        };
++        assert!(retain_missing_device(bluetooth, 1, false).is_none());
++    }
+ }
+diff --git a/rust/src/remembered.rs b/rust/src/remembered.rs
+index c2cb7dc..65515cb 100644
+--- a/rust/src/remembered.rs
++++ b/rust/src/remembered.rs
+@@ -35,6 +35,9 @@ fn decode(bytes: &[u8]) -> Option<Vec<DeviceStatus>> {
+         };
+         let name = row["name"].as_str()?.to_owned();
+         let raw_key = row["key"].as_str()?;
++        if raw_key == "ardor:katana:2.4g"
++            || (raw_key.starts_with("bt:") && name.starts_with("ARDOR_Katana"))
++        { return None }
+         // Collapse historical dual-path keys (ATK mouse vs ATK X1 SE Nearlink) on recall.
+         let key = crate::compatible::canonical_device_key(raw_key, &name);
+         Some(DeviceStatus {
