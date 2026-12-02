@@ -1,0 +1,113 @@
+diff --git a/rust/src/device.rs b/rust/src/device.rs
+index 4a50a4f..9131a05 100644
+--- a/rust/src/device.rs
++++ b/rust/src/device.rs
+@@ -498,37 +498,29 @@ pub fn missing_device(hw: Option<(u16, u16)>, hw_present: bool, grace_sec: u32,
+ ///
+ /// - Receiver still plugged, first quiet poll: keep the live reading (transient HID miss).
+ /// - Receiver still plugged, later misses: dimmed asleep (last level, "uykuda").
+-/// - Hardware gone / Bluetooth / XInput: keep last level gray as disconnected forever
+-///   (user can hide it from the menu). Matches the documented 2.0.0 tray behavior.
++/// - Hardware gone / Bluetooth / XInput: remove the stale row.
+ pub fn retain_missing_device(previous: DeviceStatus, missed: u8, plugged: bool) -> Option<DeviceStatus> {
+     // This experimental receiver driver was withdrawn after its reported 56% disagreed
+     // with the keyboard's Bluetooth battery level. A plugged dongle alone cannot
+     // establish whether the keyboard is asleep, so discard the old reading.
+-    if previous.key == "ardor:katana:2.4g"
+-        || (previous.key.starts_with("bt:") && previous.name.starts_with("ARDOR_Katana"))
+-    {
++    if previous.key == "ardor:katana:2.4g" {
+         return None;
+     }
+-    if previous.percent < 0 && previous.level_text.is_empty() {
++    if !plugged {
+         return None;
+     }
+-    if plugged {
+-        return Some(if missed <= 1 {
+-            previous
+-        } else {
+-            DeviceStatus {
+-                asleep: true,
+-                connected: true,
+-                charging: false,
+-                ..previous
+-            }
+-        });
++    if previous.percent < 0 && previous.level_text.is_empty() {
++        return None;
+     }
+-    Some(DeviceStatus {
+-        charging: false,
+-        connected: false,
+-        asleep: false,
+-        ..previous
++    Some(if missed <= 1 {
++        previous
++    } else {
++        DeviceStatus {
++            asleep: true,
++            connected: true,
++            charging: false,
++            ..previous
++        }
+     })
+ }
+ 
+@@ -774,7 +766,7 @@ mod missing_tests {
+     }
+ 
+     #[test]
+-    fn tray_keeps_unplugged_devices_as_disconnected() {
++    fn tray_removes_unplugged_devices() {
+         let previous = DeviceStatus {
+             key: "headset".into(),
+             name: "Headset".into(),
+@@ -783,10 +775,8 @@ mod missing_tests {
+             connected: true,
+             ..Default::default()
+         };
+-        let kept = retain_missing_device(previous.clone(), 1, false).unwrap();
+-        assert!(!kept.connected && !kept.asleep && kept.percent == 42);
+-        let kept_late = retain_missing_device(previous, 99, false).unwrap();
+-        assert!(!kept_late.connected && !kept_late.asleep && kept_late.percent == 42);
++        assert!(retain_missing_device(previous.clone(), 1, false).is_none());
++        assert!(retain_missing_device(previous, 99, false).is_none());
+     }
+ 
+     #[test]
+diff --git a/rust/src/taskbar.rs b/rust/src/taskbar.rs
+index 5c72143..3dd7e01 100644
+--- a/rust/src/taskbar.rs
++++ b/rust/src/taskbar.rs
+@@ -245,7 +245,7 @@ impl State {
+     fn receive(&mut self) -> bool {
+         match self.pending.as_ref().map(Receiver::try_recv) {
+             Some(Ok(incoming)) => {
+-                let mut observed: Vec<_> = incoming.into_iter().filter(|d| d.percent >= 0 || !d.level_text.is_empty()).collect();
++                let mut observed: Vec<_> = incoming.into_iter().filter(|d| d.connected && (d.percent >= 0 || !d.level_text.is_empty())).collect();
+                 crate::compatible::collapse_duplicates(&mut observed);
+                 for current in &observed { self.misses.remove(&current.key); }
+                 for previous in self.readings.drain(..) {
+@@ -257,7 +257,7 @@ impl State {
+                     if !observed.iter().any(|reading| reading.key == previous.key) {
+                         let missed = self.misses.entry(previous.key.clone()).or_default();
+                         *missed = missed.saturating_add(1);
+-                        // Receiver still there → asleep; hardware gone → keep gray as disconnected.
++                        // Receiver still there → asleep; hardware gone → remove stale row.
+                         let plugged = previous.hw.is_some_and(device::hid_plugged);
+                         if let Some(kept) = retain_missing_device(previous, *missed, plugged) {
+                             observed.push(kept);
+@@ -379,11 +379,7 @@ unsafe fn run_window(demo: bool, updated: bool) {
+                         name: name.into(), key: name.into(), kind, percent, charging, ..Default::default()
+                     }).collect()
+             } else {
+-                let mut recalled = crate::remembered::load();
+-                // Collapse cable/receiver aliases (ATK mouse vs Nearlink, Nova 4 paths, …)
+-                // so the menu never shows two checkmarks for one peripheral at startup.
+-                crate::compatible::collapse_duplicates(&mut recalled);
+-                recalled
++                Vec::new()
+             },
+             pending: None, next: Instant::now(), demo, preferences: Preferences::load(demo),
+             misses: HashMap::new(), job: None, update: None,
