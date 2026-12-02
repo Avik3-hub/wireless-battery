@@ -31,6 +31,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'git apply v5 failed' }
           git -C app apply ../experiment-v6-hide-disconnected.patch
           if ($LASTEXITCODE -ne 0) { throw 'git apply v6 failed' }
+          git -C app apply ../experiment-v7-explicit-disconnect.patch
+          if ($LASTEXITCODE -ne 0) { throw 'git apply v7 failed' }
       - name: Test and build
         shell: pwsh
         run: |
