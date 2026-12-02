@@ -27,6 +27,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'git apply v3 failed' }
           git -C app apply ../experiment-v4-fix.patch
           if ($LASTEXITCODE -ne 0) { throw 'git apply v4 failed' }
+          git -C app apply ../experiment-v5-cleanup.patch
+          if ($LASTEXITCODE -ne 0) { throw 'git apply v5 failed' }
       - name: Test and build
         shell: pwsh
         run: |
