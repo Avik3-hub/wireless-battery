@@ -1,0 +1,41 @@
+name: Build Katana probe
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Fetch upstream and apply experiment
+        shell: pwsh
+        run: |
+          git clone https://github.com/cngksy/wireless-battery.git app
+          if ($LASTEXITCODE -ne 0) { throw 'git clone failed' }
+          git -C app checkout c8cfcc2a6106bdf61b9f0168e33c0f46783ed364
+          if ($LASTEXITCODE -ne 0) { throw 'git checkout failed' }
+          git -C app apply ../experiment-v2.patch
+          if ($LASTEXITCODE -ne 0) { throw 'git apply failed' }
+      - name: Test and build
+        shell: pwsh
+        run: |
+          Set-Location app/rust
+          cargo test --locked
+          if ($LASTEXITCODE -ne 0) { throw 'cargo test failed' }
+          cargo build --release --locked
+          if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
+          Copy-Item target/release/wireless-battery.exe target/release/WirelessBattery-katana-probe.exe
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: WirelessBattery-katana-probe
+          path: app/rust/target/release/WirelessBattery-katana-probe.exe
+          if-no-files-found: error
