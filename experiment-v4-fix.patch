@@ -1,0 +1,83 @@
+diff --git a/rust/src/device.rs b/rust/src/device.rs
+index b96631b..68ff240 100644
+--- a/rust/src/device.rs
++++ b/rust/src/device.rs
+@@ -361,7 +361,6 @@ pub fn poll_hardware(ids: &[(u16, u16)]) -> Vec<DeviceStatus> {
+     drivers::blackshark_v3pro_pc::poll(&mut ctx);
+     drivers::extended_csharp::poll(&mut ctx);
+     drivers::delux_m800_pro::poll(&mut ctx);
+-    drivers::ardor_katana::poll(&mut ctx);
+     drivers::sony_pulse3d::poll_quick(&mut ctx); // push-only; drains queued status reports
+     drivers::steam::poll_quick(&mut ctx); // short listen only; the full read waits for 0x43
+     drivers::steelseries::poll(&mut ctx);
+@@ -605,7 +604,6 @@ fn poll_with(colls: Vec<HidColl>) -> Vec<DeviceStatus> {
+     drivers::blackshark_v3pro_pc::poll(&mut ctx);
+     drivers::extended_csharp::poll(&mut ctx);
+     drivers::delux_m800_pro::poll(&mut ctx);
+-    drivers::ardor_katana::poll(&mut ctx);
+     drivers::sony_pulse3d::poll(&mut ctx);
+     drivers::steelseries_gg::poll(&mut ctx);
+     drivers::steelseries::poll(&mut ctx);
+diff --git a/rust/src/drivers/bluetooth.rs b/rust/src/drivers/bluetooth.rs
+index 8a21fdd..b54bd57 100644
+--- a/rust/src/drivers/bluetooth.rs
++++ b/rust/src/drivers/bluetooth.rs
+@@ -16,8 +16,9 @@ use crate::util::{guess_kind, sleep_ms};
+ 
+ /// Bluetooth address from a main device node id ("BTHENUM\DEV_6CFBED129847\...").
+ fn bt_address(inst: &str) -> Option<u64> {
+-    let p = inst.find("\\DEV_")? + 5;
+-    let hex = inst.get(p..p + 12)?;
++    let upper = inst.to_ascii_uppercase();
++    let p = upper.find("\\DEV_")? + 5;
++    let hex = upper.get(p..p + 12)?;
+     u64::from_str_radix(hex, 16).ok()
+ }
+ 
+@@ -110,7 +111,8 @@ pub fn connection_signature() -> u64 {
+     for e in ["BTHENUM", "BTHLE"] {
+         let Some(set) = DevSet::present(Some(e)) else { continue };
+         for n in set.nodes() {
+-            if n.instance_id.starts_with("BTHENUM\\DEV_") || n.instance_id.starts_with("BTHLE\\DEV_") {
++            let inst = n.instance_id.to_ascii_uppercase();
++            if inst.starts_with("BTHENUM\\DEV_") || inst.starts_with("BTHLE\\DEV_") {
+                 n.instance_id.hash(&mut h);
+                 n.boolean(&IS_CONNECTED).hash(&mut h);
+             }
+@@ -146,19 +148,20 @@ pub fn poll(ctx: &mut PollContext) {
+     });
+     for n in roots.chain(services.iter().flat_map(DevSet::nodes)) {
+         let inst = &n.instance_id;
+-        if !(inst.starts_with("BTHENUM\\") || inst.starts_with("BTHLE\\") || inst.starts_with("BTHLEDEVICE\\")) {
++        let upper = inst.to_ascii_uppercase();
++        if !(upper.starts_with("BTHENUM\\") || upper.starts_with("BTHLE\\") || upper.starts_with("BTHLEDEVICE\\")) {
+             continue;
+         }
+         let cid = n.container().unwrap_or_else(|| inst.clone());
+         let name = n.string(&DEVPKEY_Device_FriendlyName).or_else(|| n.string(&DEVPKEY_Device_DeviceDesc)).unwrap_or_default();
+-        if inst.starts_with("BTHENUM\\DEV_") || inst.starts_with("BTHLE\\DEV_") {
++        if upper.starts_with("BTHENUM\\DEV_") || upper.starts_with("BTHLE\\DEV_") {
+             if is_portable_speaker(&name) {
+                 speakers.insert(cid.clone());
+             }
+             container_name.insert(cid.clone(), name.clone());
+             if let Some(a) = bt_address(inst) {
+                 container_addr.insert(cid.clone(), a);
+-                if inst.starts_with("BTHLE\\") {
++                if upper.starts_with("BTHLE\\") {
+                     container_le.insert(cid.clone(), a);
+                 }
+             }
+@@ -330,6 +333,12 @@ pub fn poll(ctx: &mut PollContext) {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn bluetooth_address_accepts_windows_mixed_case_instance_id() {
++        assert_eq!(bt_address("BTHLE\\Dev_dac81ef95688\\c&4871ca&0&dac81ef95688"), Some(0xDAC81EF95688));
++        assert_eq!(bt_address("BTHENUM\\DEV_6CFBED129847\\7&123"), Some(0x6CFBED129847));
++    }
++
+     #[test]
+     fn portable_speakers_are_detected() {
+         assert!(is_portable_speaker("JBL Go 3"));
