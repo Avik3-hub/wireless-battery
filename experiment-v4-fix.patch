@@ -19,7 +19,7 @@ index b96631b..68ff240 100644
      drivers::steelseries_gg::poll(&mut ctx);
      drivers::steelseries::poll(&mut ctx);
 diff --git a/rust/src/drivers/bluetooth.rs b/rust/src/drivers/bluetooth.rs
-index 8a21fdd..b54bd57 100644
+index 8a21fdd..1c840af 100644
 --- a/rust/src/drivers/bluetooth.rs
 +++ b/rust/src/drivers/bluetooth.rs
 @@ -16,8 +16,9 @@ use crate::util::{guess_kind, sleep_ms};
@@ -74,7 +74,7 @@ index 8a21fdd..b54bd57 100644
  
 +    #[test]
 +    fn bluetooth_address_accepts_windows_mixed_case_instance_id() {
-+        assert_eq!(bt_address("BTHLE\\Dev_dac81ef95688\\c&4871ca&0&dac81ef95688"), Some(0xDAC81EF95688));
++        assert_eq!(bt_address("BTHLE\\Dev_001122334455\\c&4871ca&0&001122334455"), Some(0x001122334455));
 +        assert_eq!(bt_address("BTHENUM\\DEV_6CFBED129847\\7&123"), Some(0x6CFBED129847));
 +    }
 +
